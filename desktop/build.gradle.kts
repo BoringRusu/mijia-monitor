@@ -7,13 +7,22 @@ plugins {
     kotlin("plugin.serialization") version "2.3.20"
 }
 
-val buildRoot = providers.environmentVariable("LOCALAPPDATA")
-    .orElse(providers.systemProperty("java.io.tmpdir"))
+val isCi = providers.environmentVariable("CI")
+    .map { it.equals("true", ignoreCase = true) }
+    .orElse(false)
     .get()
-layout.buildDirectory.set(file("$buildRoot/MijiaACMonitorDesktopBuild"))
+if (!isCi) {
+    val buildRoot = providers.environmentVariable("LOCALAPPDATA")
+        .orElse(providers.systemProperty("java.io.tmpdir"))
+        .get()
+    layout.buildDirectory.set(file("$buildRoot/MijiaACMonitorDesktopBuild"))
+}
+
+val rawAppVersion = providers.gradleProperty("appVersion").orElse("1.0.0").get().removePrefix("v")
+val normalizedPackageVersion = Regex("""^\d+\.\d+\.\d+""").find(rawAppVersion)?.value ?: "1.0.0"
 
 group = "com.mijia.acmonitor.desktop"
-version = "1.0.0"
+version = normalizedPackageVersion
 
 kotlin {
     jvmToolchain(17)
@@ -37,7 +46,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe)
             packageName = "MijiaACMonitor"
-            packageVersion = "1.0.0"
+            packageVersion = normalizedPackageVersion
             description = "Mijia Air Conditioner Monitor Desktop"
             vendor = "MijiaACMonitor"
             modules("java.instrument", "jdk.unsupported", "jdk.crypto.ec")

@@ -53,7 +53,7 @@ mijia-monitor/
 
 ### 环境依赖
 - **JDK 17+**（Windows 打包 `.exe` 需包含 `jpackage` 的 JDK 17，如 Eclipse Temurin 17）
-- **Android SDK**（仅构建 `android/` 时需要，已配置 `compileSdk 35` / `minSdk 26`）
+- **Android SDK**（仅构建 `android/` 时需要，已配置 `compileSdk 36` / `minSdk 26`）
 
 ### Windows 桌面端 (`desktop/`)
 
@@ -86,6 +86,23 @@ cd android
 ```
 
 > 说明：由于小米设备接口鉴权要求，`app/src/test/.../MijiaLiveProtocolTest.kt` 等联网验证默认跳过，需要真机扫码联调时再显式开启 `-Dmijia.live=true`。
+
+---
+
+## 自动云端构建与发布 (GitHub Actions)
+
+本仓库已配置两个 GitHub Actions 工作流：
+
+- **持续集成 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))**：每次向 `main` 推送代码或发起 PR 时，自动分别在 Windows (`windows-latest`) 与 Linux (`ubuntu-latest`) 云端运行桌面端和 Android 端单元测试。
+- **自动发布 ([`.github/workflows/release.yml`](.github/workflows/release.yml))**：推送版本标签（例如 `git tag v1.0.0 && git push origin v1.0.0`）或在 GitHub **Actions -> Release -> Run workflow** 手动触发后，会自动完成：
+  1. 编译并通过 Desktop + Android 单元测试；
+  2. 打包 Windows 安装程序（`-windows-setup.exe`）、绿色便携压缩包（`-windows-portable.zip`）以及 Android 安装包（`.apk`）；
+  3. 生成 `SHA256SUMS.txt` 校验文件，并通过 `actions/attest-build-provenance` 为每个产物生成 **GitHub Build Provenance（构建溯源签名证明）**；
+  4. 自动创建并上传附件到 **GitHub Releases**。
+
+> **关于安装提示与 Android 签名说明**：
+> - **Windows 安装包**：由 GitHub 官方云端环境公开构建并附带 Build Provenance 溯源证明（可用 `gh attestation verify` 校验），但暂未购买昂贵的商业 EV 代码签名证书，首次运行若出现 SmartScreen 提示点击“更多信息 -> 仍要运行”即可。
+> - **Android APK**：默认无签名密钥时会自动产出可直接安装的 Debug 签名包；如需使用固定正式签名覆盖安装，可在仓库 `Settings -> Secrets and variables -> Actions` 中配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 四个 Secret，工作流会自动切换为 `assembleRelease`。
 
 ---
 

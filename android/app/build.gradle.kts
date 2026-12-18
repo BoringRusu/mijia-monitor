@@ -4,10 +4,28 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
-val buildRoot = providers.environmentVariable("LOCALAPPDATA")
-  .orElse(providers.systemProperty("java.io.tmpdir"))
+val isCi = providers.environmentVariable("CI")
+  .map { it.equals("true", ignoreCase = true) }
+  .orElse(false)
   .get()
-layout.buildDirectory.set(file("$buildRoot/MijiaACMonitorBuild/app"))
+if (!isCi) {
+  val buildRoot = providers.environmentVariable("LOCALAPPDATA")
+    .orElse(providers.systemProperty("java.io.tmpdir"))
+    .get()
+  layout.buildDirectory.set(file("$buildRoot/MijiaACMonitorBuild/app"))
+}
+
+val propVersionName = providers.gradleProperty("appVersionName").orElse("1.0.0").get().removePrefix("v")
+val propVersionCode = providers.gradleProperty("appVersionCode").map { it.toIntOrNull() ?: 1 }.orElse(1).get()
+
+val ksPath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
+val ksPassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
+val ksAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+val ksKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+val hasReleaseSigning = !ksPath.isNullOrBlank() &&
+  !ksPassword.isNullOrBlank() &&
+  !ksAlias.isNullOrBlank() &&
+  !ksKeyPassword.isNullOrBlank()
 
 android {
   namespace = "com.mijia.acmonitor"
@@ -16,12 +34,26 @@ android {
     applicationId = "com.mijia.acmonitor"
     minSdk = 26
     targetSdk = 35
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = propVersionCode
+    versionName = propVersionName
+  }
+
+  signingConfigs {
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = file(ksPath!!)
+        storePassword = ksPassword
+        keyAlias = ksAlias
+        keyPassword = ksKeyPassword
+      }
+    }
   }
 
   buildTypes {
     release {
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }

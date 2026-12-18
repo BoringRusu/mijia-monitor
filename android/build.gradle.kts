@@ -5,7 +5,13 @@ plugins {
   alias(libs.plugins.kotlin.serialization) apply false
 }
 
-val buildRoot = providers.environmentVariable("LOCALAPPDATA")
-  .orElse(providers.systemProperty("java.io.tmpdir"))
+val isCi = providers.environmentVariable("CI")
+  .map { it.equals("true", ignoreCase = true) }
+  .orElse(false)
   .get()
-layout.buildDirectory.set(file("$buildRoot/MijiaACMonitorBuild/root"))
+if (!isCi) {
+  val buildRoot = providers.environmentVariable("LOCALAPPDATA")
+    .orElse(providers.systemProperty("java.io.tmpdir"))
+    .get()
+  layout.buildDirectory.set(file("$buildRoot/MijiaACMonitorBuild/root"))
+}

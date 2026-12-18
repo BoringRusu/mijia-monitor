@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+build/
+output/
+.idea/
+*.iml
+local.properties
+*.log
+*.csv
+*.dpapi
+*.keystore
+*.jks
+.DS_Store
+Thumbs.db

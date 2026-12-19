@@ -20,6 +20,12 @@ enum class ThemeMode(val label: String) {
     DARK("深色"),
 }
 
+enum class EfficiencyModePolicy(val label: String) {
+    OFF("关闭"),
+    BACKGROUND_ONLY("仅后台"),
+    ALWAYS("始终开启"),
+}
+
 @Serializable
 data class DesktopPreferences(
     val selectedHomeId: String = "",
@@ -31,6 +37,7 @@ data class DesktopPreferences(
     val localHistoryEnabled: Boolean = false,
     val localHistoryIntervalSec: Int = 30,
     val minimizeToTrayOnClose: Boolean = false,
+    val efficiencyModePolicy: EfficiencyModePolicy = EfficiencyModePolicy.BACKGROUND_ONLY,
 )
 
 /**

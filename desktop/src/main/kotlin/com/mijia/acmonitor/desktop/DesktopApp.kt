@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
+import com.mijia.acmonitor.desktop.platform.EfficiencyModePolicy
 import com.mijia.acmonitor.desktop.platform.ThemeMode
 import com.mijia.acmonitor.desktop.ui.DashboardView
 import com.mijia.acmonitor.desktop.ui.DataCompareView
@@ -73,6 +74,7 @@ fun DesktopApp(
                     onSetAutoRefresh = appState::setAutoRefresh,
                     onSetLocalHistory = appState::setLocalHistoryEnabled,
                     onSetMinimizeToTrayOnClose = appState::setMinimizeToTrayOnClose,
+                    onSetEfficiencyModePolicy = appState::setEfficiencyModePolicy,
                     canHideToTray = canHideToTray,
                     onHideToTray = onHideToTray,
                     onSetShowAllDevices = appState::setShowAllDevices,
@@ -141,6 +143,7 @@ private fun FluentSidebar(
     onSetAutoRefresh: (Boolean, Int) -> Unit,
     onSetLocalHistory: (Boolean, Int) -> Unit,
     onSetMinimizeToTrayOnClose: (Boolean) -> Unit,
+    onSetEfficiencyModePolicy: (EfficiencyModePolicy) -> Unit,
     canHideToTray: Boolean,
     onHideToTray: () -> Unit,
     onSetShowAllDevices: (Boolean) -> Unit,
@@ -369,6 +372,46 @@ private fun FluentSidebar(
                     onClick = onHideToTray,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+
+            // Windows Efficiency Mode (EcoQoS) Selector
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("效率模式 (EcoQoS)", style = Fluent2Theme.typography.caption, color = colors.textPrimary)
+                Text(
+                    text = when {
+                        state.isEfficiencyModeActive -> "当前已生效 · 降频节能"
+                        state.prefs.efficiencyModePolicy == EfficiencyModePolicy.BACKGROUND_ONLY -> "隐藏到托盘后自动启用"
+                        state.prefs.efficiencyModePolicy == EfficiencyModePolicy.ALWAYS -> "前台与后台均启用节能"
+                        else -> "已关闭，保持常规调度"
+                    },
+                    style = Fluent2Theme.typography.caption,
+                    color = if (state.isEfficiencyModeActive) colors.brandPrimary else colors.textTertiary,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                EfficiencyModePolicy.entries.forEach { policy ->
+                    val selected = state.prefs.efficiencyModePolicy == policy
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(Fluent2Theme.shapes.control)
+                            .background(if (selected) colors.brandTint else colors.cardSurface)
+                            .border(1.dp, if (selected) colors.brandPrimary else colors.strokeDefault, Fluent2Theme.shapes.control)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable { onSetEfficiencyModePolicy(policy) }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = policy.label,
+                            style = Fluent2Theme.typography.caption,
+                            color = if (selected) colors.brandPrimary else colors.textPrimary,
+                        )
+                    }
+                }
             }
 
             // Show All Devices + Mock

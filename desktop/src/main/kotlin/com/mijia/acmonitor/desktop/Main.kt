@@ -2,7 +2,6 @@ package com.mijia.acmonitor.desktop
 
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +18,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import com.mijia.acmonitor.desktop.platform.DesktopTrayIcon
+import com.mijia.acmonitor.desktop.platform.EfficiencyModePolicy
 import com.mijia.acmonitor.desktop.platform.TrayVisualState
 import java.awt.Frame
 import java.awt.SystemTray
@@ -71,9 +71,9 @@ fun main() = application {
     }
 
     fun restoreWindow() {
-        isWindowVisible = true
         windowState.isMinimized = false
         appState.setWindowVisible(true)
+        isWindowVisible = true
         awtWindow?.let { w ->
             w.isVisible = true
             if (w is Frame) {
@@ -108,11 +108,17 @@ fun main() = application {
             csvSampleCount = state.recording.sampleCount,
             isLocalHistoryEnabled = state.prefs.localHistoryEnabled,
             localHistoryIntervalSec = state.prefs.localHistoryIntervalSec,
+            isEfficiencyModeActive = state.isEfficiencyModeActive,
         )
-        val statusMenuText = when {
+        val baseStatusMenuText = when {
             state.recording.isRecording -> "状态：CSV 录制中 (已采 ${state.recording.sampleCount} 条)"
             state.prefs.localHistoryEnabled -> "状态：本地趋势记录中 (每 ${state.prefs.localHistoryIntervalSec}s)"
             else -> "状态：待机中"
+        }
+        val statusMenuText = if (state.isEfficiencyModeActive) {
+            "$baseStatusMenuText · 效率模式"
+        } else {
+            baseStatusMenuText
         }
 
         Tray(
@@ -150,6 +156,15 @@ fun main() = application {
                     checked = state.prefs.minimizeToTrayOnClose,
                     onCheckedChange = { appState.setMinimizeToTrayOnClose(it) },
                 )
+                CheckboxItem(
+                    text = "后台效率模式 (EcoQoS)",
+                    checked = state.prefs.efficiencyModePolicy != EfficiencyModePolicy.OFF,
+                    onCheckedChange = { enabled ->
+                        appState.setEfficiencyModePolicy(
+                            if (enabled) EfficiencyModePolicy.BACKGROUND_ONLY else EfficiencyModePolicy.OFF,
+                        )
+                    },
+                )
                 Separator()
                 Item(
                     text = "彻底退出",
@@ -159,26 +174,29 @@ fun main() = application {
         )
     }
 
-    Window(
-        onCloseRequest = {
-            if (state.prefs.minimizeToTrayOnClose && isTraySupported) {
-                hideToTray()
-            } else {
-                quitApplication()
+    if (isWindowVisible) {
+        Window(
+            onCloseRequest = {
+                if (state.prefs.minimizeToTrayOnClose && isTraySupported) {
+                    hideToTray()
+                } else {
+                    quitApplication()
+                }
+            },
+            state = windowState,
+            title = "米家空调底层状态监测 · Fluent 2 Desktop",
+            icon = idleIcon,
+        ) {
+            val currentWindow = this.window
+            DisposableEffect(currentWindow) {
+                awtWindow = currentWindow
+                onDispose { awtWindow = null }
             }
-        },
-        state = windowState,
-        visible = isWindowVisible,
-        title = "米家空调底层状态监测 · Fluent 2 Desktop",
-        icon = idleIcon,
-    ) {
-        SideEffect {
-            awtWindow = this.window
+            DesktopApp(
+                appState = appState,
+                canHideToTray = isTraySupported,
+                onHideToTray = { hideToTray() },
+            )
         }
-        DesktopApp(
-            appState = appState,
-            canHideToTray = isTraySupported,
-            onHideToTray = { hideToTray() },
-        )
     }
 }

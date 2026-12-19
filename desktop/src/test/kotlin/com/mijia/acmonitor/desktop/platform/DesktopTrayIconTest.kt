@@ -84,8 +84,21 @@ class DesktopTrayIconTest {
             csvSampleCount = 999,
             isLocalHistoryEnabled = false,
             localHistoryIntervalSec = 15,
+            isEfficiencyModeActive = true,
         )
         assertTrue("Tooltip length must stay <= 120, was ${longTip.length}", longTip.length <= 120)
         assertTrue(longTip.endsWith("…"))
+
+        val efficiencyTip = DesktopTrayIcon.buildTooltip(
+            deviceName = "书房空调",
+            indoorTempC = 22.5,
+            isRecordingCsv = false,
+            csvSampleCount = 0,
+            isLocalHistoryEnabled = true,
+            localHistoryIntervalSec = 30,
+            isEfficiencyModeActive = true,
+        )
+        assertTrue("Expected efficiency mode label in tooltip: $efficiencyTip", efficiencyTip.contains("效率模式"))
+        assertTrue(efficiencyTip.length <= 120)
     }
 }

@@ -6,6 +6,7 @@ import com.mijia.acmonitor.data.mijia.HvacDiagnosticsResult
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 
 @Serializable
@@ -75,8 +76,10 @@ enum class LocalHistoryRange(val label: String, val durationMs: Long) {
 class LocalTelemetryHistoryStore(
     val historyDir: File,
     private val retentionMs: Long = DEFAULT_RETENTION_MS,
+    private val pruneIntervalMs: Long = DEFAULT_PRUNE_INTERVAL_MS,
 ) {
     private val lock = Any()
+    private val lastPruneMsByDid = mutableMapOf<String, Long>()
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = false
@@ -118,19 +121,47 @@ class LocalTelemetryHistoryStore(
         )
     }
 
+    fun appendSampleOnly(
+        did: String,
+        snapshot: AirConditionerSnapshot,
+        diagnostics: HvacDiagnosticsResult,
+        sampleAtMs: Long = System.currentTimeMillis(),
+    ): LocalHistorySample {
+        val sample = sampleFromSnapshot(snapshot, diagnostics, sampleAtMs)
+        val line = json.encodeToString(LocalHistorySample.serializer(), sample) + "\n"
+        synchronized(lock) {
+            if (!historyDir.exists()) {
+                historyDir.mkdirs()
+            }
+            val file = fileForDevice(did)
+            FileOutputStream(file, true).use { out ->
+                out.write(line.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+            val lastPrune = lastPruneMsByDid[did]
+            if (lastPrune == null || sampleAtMs - lastPrune >= pruneIntervalMs) {
+                lastPruneMsByDid[did] = sampleAtMs
+                pruneFileIfNeededLocked(file, sampleAtMs)
+            }
+        }
+        return sample
+    }
+
     fun appendSample(
         did: String,
         snapshot: AirConditionerSnapshot,
         diagnostics: HvacDiagnosticsResult,
         sampleAtMs: Long = System.currentTimeMillis(),
     ): List<LocalHistorySample> {
-        val sample = sampleFromSnapshot(snapshot, diagnostics, sampleAtMs)
+        appendSampleOnly(did, snapshot, diagnostics, sampleAtMs)
         return synchronized(lock) {
             val file = fileForDevice(did)
-            val existing = readValidSamplesLocked(file, sampleAtMs)
-            val updated = existing + sample
-            writeAllSamplesLocked(file, updated)
-            updated
+            lastPruneMsByDid[did] = sampleAtMs
+            val (valid, rawCount) = readValidSamplesWithCountLocked(file, sampleAtMs)
+            if (valid.size < rawCount) {
+                writeAllSamplesLocked(file, valid)
+            }
+            valid
         }
     }
 
@@ -141,17 +172,18 @@ class LocalTelemetryHistoryStore(
         return synchronized(lock) {
             val file = fileForDevice(did)
             if (!file.exists()) return@synchronized emptyList()
-            val rawCount = runCatching { file.readLines(Charsets.UTF_8).count { it.isNotBlank() } }.getOrDefault(0)
-            val valid = readValidSamplesLocked(file, nowMs)
+            val (valid, rawCount) = readValidSamplesWithCountLocked(file, nowMs)
             if (valid.size < rawCount) {
                 writeAllSamplesLocked(file, valid)
             }
+            lastPruneMsByDid[did] = nowMs
             valid
         }
     }
 
     fun clearDeviceHistory(did: String) {
         synchronized(lock) {
+            lastPruneMsByDid.remove(did)
             val file = fileForDevice(did)
             if (file.exists()) {
                 file.delete()
@@ -203,31 +235,46 @@ class LocalTelemetryHistoryStore(
         LocalMetricKey.OUTDOOR_FROST_DELTA -> sample.outdoorFrostDelta
     }
 
-    private fun readValidSamplesLocked(file: File, nowMs: Long): List<LocalHistorySample> {
-        if (!file.exists()) return emptyList()
+    private fun pruneFileIfNeededLocked(file: File, nowMs: Long) {
+        if (!file.exists()) return
+        val (valid, rawCount) = readValidSamplesWithCountLocked(file, nowMs)
+        if (valid.size < rawCount) {
+            writeAllSamplesLocked(file, valid)
+        }
+    }
+
+    private fun readValidSamplesWithCountLocked(file: File, nowMs: Long): Pair<List<LocalHistorySample>, Int> {
+        if (!file.exists()) return emptyList<LocalHistorySample>() to 0
         val cutoff = nowMs - retentionMs
-        return runCatching {
-            file.readLines(Charsets.UTF_8)
-                .asSequence()
-                .filter { it.isNotBlank() }
-                .mapNotNull { line ->
-                    runCatching { json.decodeFromString(LocalHistorySample.serializer(), line) }.getOrNull()
+        var rawCount = 0
+        val samples = mutableListOf<LocalHistorySample>()
+        runCatching {
+            file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.forEach { line ->
+                    if (line.isNotBlank()) {
+                        rawCount++
+                        val sample = runCatching {
+                            json.decodeFromString(LocalHistorySample.serializer(), line)
+                        }.getOrNull()
+                        if (sample != null && sample.tsMs >= cutoff) {
+                            samples.add(sample)
+                        }
+                    }
                 }
-                .filter { it.tsMs >= cutoff }
-                .sortedBy { it.tsMs }
-                .toList()
-        }.getOrDefault(emptyList())
+            }
+        }
+        samples.sortBy { it.tsMs }
+        return samples to rawCount
     }
 
     private fun writeAllSamplesLocked(file: File, samples: List<LocalHistorySample>) {
         if (!historyDir.exists()) historyDir.mkdirs()
-        val text = buildString {
+        file.bufferedWriter(Charsets.UTF_8).use { writer ->
             for (sample in samples) {
-                append(json.encodeToString(LocalHistorySample.serializer(), sample))
-                append('\n')
+                writer.write(json.encodeToString(LocalHistorySample.serializer(), sample))
+                writer.newLine()
             }
         }
-        file.writeText(text, Charsets.UTF_8)
     }
 
     private fun fileForDevice(did: String): File {
@@ -237,5 +284,6 @@ class LocalTelemetryHistoryStore(
 
     companion object {
         const val DEFAULT_RETENTION_MS = 7L * 86_400_000L
+        const val DEFAULT_PRUNE_INTERVAL_MS = 6L * 3_600_000L
     }
 }

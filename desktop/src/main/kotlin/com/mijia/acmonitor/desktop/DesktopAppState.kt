@@ -25,12 +25,14 @@ import com.mijia.acmonitor.data.mijia.QrLoginPollResult
 import com.mijia.acmonitor.desktop.platform.CsvLoadedDataset
 import com.mijia.acmonitor.desktop.platform.DesktopPreferences
 import com.mijia.acmonitor.desktop.platform.DesktopQrGenerator
+import com.mijia.acmonitor.desktop.platform.EfficiencyModePolicy
 import com.mijia.acmonitor.desktop.platform.LocalHistoryRange
 import com.mijia.acmonitor.desktop.platform.LocalHistorySample
 import com.mijia.acmonitor.desktop.platform.LocalMetricKey
 import com.mijia.acmonitor.desktop.platform.LocalTelemetryHistoryStore
 import com.mijia.acmonitor.desktop.platform.TelemetryCsvRecorder
 import com.mijia.acmonitor.desktop.platform.ThemeMode
+import com.mijia.acmonitor.desktop.platform.WindowsProcessOptimizer
 import com.mijia.acmonitor.desktop.platform.WindowsSessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -147,6 +149,9 @@ data class DesktopUiState(
     val selectedCsvPath: String? = null,
     val csvCompareDataset: CsvLoadedDataset? = null,
     val csvCompareError: String? = null,
+
+    // Windows Efficiency Mode (EcoQoS)
+    val isEfficiencyModeActive: Boolean = false,
 )
 
 class DesktopAppState(
@@ -169,6 +174,7 @@ class DesktopAppState(
     private var autoRefreshJob: Job? = null
     private var recordingJob: Job? = null
     private var localHistoryJob: Job? = null
+    private var backgroundTrimJob: Job? = null
     private var currentChallenge: QrLoginChallenge? = null
     private val loadedHomeCategoryKeys = mutableSetOf<String>()
     private val lastLocalAppendByDid = mutableMapOf<String, Long>()
@@ -186,6 +192,7 @@ class DesktopAppState(
                     prefs = loadedPrefs,
                 )
             }
+            applyEfficiencyModeForCurrentState()
             if (loadedPrefs.mockMode || loadedSession != null) {
                 loadDevicesAndRefresh()
                 restartAutoRefreshLoop()
@@ -233,7 +240,14 @@ class DesktopAppState(
             when (val res = authRepo.awaitQrLogin(challenge)) {
                 is QrLoginPollResult.Success -> {
                     sessionStore.saveSession(res.session)
-                    _uiState.update { it.copy(session = res.session, errorMessage = null) }
+                    _uiState.update {
+                        it.copy(
+                            session = res.session,
+                            qrImageBitmap = null,
+                            qrBufferedImage = null,
+                            errorMessage = null,
+                        )
+                    }
                     loadDevicesAndRefresh()
                     restartAutoRefreshLoop()
                     restartLocalHistoryLoop()
@@ -434,14 +448,18 @@ class DesktopAppState(
         if (sampleMs - lastMs < 5_000L) return
         lastLocalAppendByDid[deviceDid] = sampleMs
         val diag = HvacDiagnosticsCalculator.analyze(snapshot)
-        val updatedSamples = withContext(Dispatchers.IO) {
-            localHistoryStore.appendSample(deviceDid, snapshot, diag, sampleMs)
+        val newSample = withContext(Dispatchers.IO) {
+            localHistoryStore.appendSampleOnly(deviceDid, snapshot, diag, sampleMs)
         }
-        _uiState.update { current ->
-            if (current.selectedDeviceDid == deviceDid) {
-                current.copy(localHistorySamples = updatedSamples)
-            } else {
-                current
+        if (isWindowVisible) {
+            val cutoff = sampleMs - LocalTelemetryHistoryStore.DEFAULT_RETENTION_MS
+            _uiState.update { current ->
+                if (current.selectedDeviceDid == deviceDid) {
+                    val trimmed = current.localHistorySamples.dropWhile { it.tsMs < cutoff }
+                    current.copy(localHistorySamples = trimmed + newSample)
+                } else {
+                    current
+                }
             }
         }
     }
@@ -780,13 +798,67 @@ class DesktopAppState(
         updatePrefs(_uiState.value.prefs.copy(minimizeToTrayOnClose = enabled))
     }
 
+    fun setEfficiencyModePolicy(policy: EfficiencyModePolicy) {
+        updatePrefs(_uiState.value.prefs.copy(efficiencyModePolicy = policy))
+        applyEfficiencyModeForCurrentState()
+    }
+
+    private fun applyEfficiencyModeForCurrentState(sync: Boolean = false) {
+        val shouldEnable = when (_uiState.value.prefs.efficiencyModePolicy) {
+            EfficiencyModePolicy.OFF -> false
+            EfficiencyModePolicy.BACKGROUND_ONLY -> !isWindowVisible
+            EfficiencyModePolicy.ALWAYS -> true
+        }
+        if (sync) {
+            val result = WindowsProcessOptimizer.setEfficiencyMode(shouldEnable)
+            _uiState.update { it.copy(isEfficiencyModeActive = result.active) }
+        } else {
+            scope.launch(Dispatchers.IO) {
+                val result = WindowsProcessOptimizer.setEfficiencyMode(shouldEnable)
+                _uiState.update { it.copy(isEfficiencyModeActive = result.active) }
+            }
+        }
+    }
+
     fun setWindowVisible(visible: Boolean) {
+        backgroundTrimJob?.cancel()
+        backgroundTrimJob = null
         val wasHidden = !isWindowVisible
         isWindowVisible = visible
-        if (wasHidden && visible) {
-            val state = _uiState.value
-            if (state.prefs.autoRefreshEnabled && (state.prefs.mockMode || state.session != null) && !state.isRefreshingSnapshot) {
-                refreshSelectedSnapshot()
+
+        if (visible) {
+            // Bump priority back immediately before rebuilding UI
+            applyEfficiencyModeForCurrentState(sync = true)
+            if (wasHidden) {
+                val state = _uiState.value
+                state.selectedDeviceDid?.let { loadLocalHistoryForDevice(it) }
+                if (state.activeTab == DesktopTab.COMPARE &&
+                    state.compareSource == CompareDataSource.CSV_LOG &&
+                    state.selectedCsvPath != null &&
+                    state.csvCompareDataset == null
+                ) {
+                    selectCompareCsv(state.selectedCsvPath)
+                }
+                if (state.prefs.autoRefreshEnabled && (state.prefs.mockMode || state.session != null) && !state.isRefreshingSnapshot) {
+                    refreshSelectedSnapshot()
+                }
+            }
+        } else {
+            applyEfficiencyModeForCurrentState(sync = false)
+            _uiState.update { current ->
+                val clearQr = current.prefs.mockMode || current.session != null
+                current.copy(
+                    localHistorySamples = emptyList(),
+                    csvCompareDataset = null,
+                    qrImageBitmap = if (clearQr) null else current.qrImageBitmap,
+                    qrBufferedImage = if (clearQr) null else current.qrBufferedImage,
+                )
+            }
+            backgroundTrimJob = scope.launch(Dispatchers.IO) {
+                delay(700L)
+                if (!isWindowVisible) {
+                    WindowsProcessOptimizer.trimWorkingSet(triggerGc = true)
+                }
             }
         }
     }
@@ -1081,5 +1153,7 @@ class DesktopAppState(
         autoRefreshJob?.cancel()
         recordingJob?.cancel()
         localHistoryJob?.cancel()
+        backgroundTrimJob?.cancel()
+        runCatching { WindowsProcessOptimizer.setEfficiencyMode(false) }
     }
 }

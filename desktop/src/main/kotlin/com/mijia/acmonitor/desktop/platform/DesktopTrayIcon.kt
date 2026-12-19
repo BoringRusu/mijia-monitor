@@ -127,6 +127,7 @@ object DesktopTrayIcon {
         csvSampleCount: Int,
         isLocalHistoryEnabled: Boolean,
         localHistoryIntervalSec: Int,
+        isEfficiencyModeActive: Boolean = false,
     ): String {
         val statusPart = when {
             isRecordingCsv -> "CSV录制中 (已采${csvSampleCount}条)"
@@ -141,7 +142,8 @@ object DesktopTrayIcon {
             tempPart != null -> " · $tempPart"
             else -> ""
         }
-        val full = "米家空调监测 · $statusPart$deviceSuffix"
+        val efficiencySuffix = if (isEfficiencyModeActive) " · 效率模式" else ""
+        val full = "米家空调监测 · $statusPart$deviceSuffix$efficiencySuffix"
         return if (full.length <= MAX_TOOLTIP_LENGTH) full else full.take(MAX_TOOLTIP_LENGTH - 1) + "…"
     }
 }

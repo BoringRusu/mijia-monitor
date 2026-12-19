@@ -51,6 +51,7 @@ class WindowsSessionStoreTest {
                 showAllDevices = true,
                 themeMode = ThemeMode.DARK,
                 minimizeToTrayOnClose = true,
+                efficiencyModePolicy = EfficiencyModePolicy.ALWAYS,
             )
             store.savePreferences(prefs)
             val loadedPrefs = store.loadPreferences()
@@ -58,13 +59,15 @@ class WindowsSessionStoreTest {
             assertEquals(15, loadedPrefs.autoRefreshIntervalSec)
             assertEquals(ThemeMode.DARK, loadedPrefs.themeMode)
             assertTrue(loadedPrefs.minimizeToTrayOnClose)
+            assertEquals(EfficiencyModePolicy.ALWAYS, loadedPrefs.efficiencyModePolicy)
 
-            // Verify backward compatibility with legacy prefs.json missing minimizeToTrayOnClose
+            // Verify backward compatibility with legacy prefs.json missing minimizeToTrayOnClose and efficiencyModePolicy
             val legacyJson = """{"selectedHomeId":"legacy_home","mockMode":false,"autoRefreshEnabled":false,"autoRefreshIntervalSec":20,"showAllDevices":false,"themeMode":"LIGHT"}"""
             File(tempDir, "prefs.json").writeText(legacyJson, Charsets.UTF_8)
             val legacyLoaded = store.loadPreferences()
             assertEquals("legacy_home", legacyLoaded.selectedHomeId)
             assertEquals(false, legacyLoaded.minimizeToTrayOnClose)
+            assertEquals(EfficiencyModePolicy.BACKGROUND_ONLY, legacyLoaded.efficiencyModePolicy)
 
             store.clearSession()
             assertNull(store.loadSession())

@@ -41,7 +41,11 @@ import com.mijia.acmonitor.desktop.ui.theme.FluentSecondaryButton
 import com.mijia.acmonitor.desktop.ui.theme.FluentSwitch
 
 @Composable
-fun DesktopApp(appState: DesktopAppState) {
+fun DesktopApp(
+    appState: DesktopAppState,
+    canHideToTray: Boolean = false,
+    onHideToTray: () -> Unit = {},
+) {
     val state by appState.uiState.collectAsState()
 
     Fluent2Theme(themeMode = state.prefs.themeMode) {
@@ -68,6 +72,9 @@ fun DesktopApp(appState: DesktopAppState) {
                     onSetThemeMode = appState::setThemeMode,
                     onSetAutoRefresh = appState::setAutoRefresh,
                     onSetLocalHistory = appState::setLocalHistoryEnabled,
+                    onSetMinimizeToTrayOnClose = appState::setMinimizeToTrayOnClose,
+                    canHideToTray = canHideToTray,
+                    onHideToTray = onHideToTray,
                     onSetShowAllDevices = appState::setShowAllDevices,
                     onSetMockMode = appState::setMockMode,
                     onLogout = appState::logout,
@@ -133,6 +140,9 @@ private fun FluentSidebar(
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAutoRefresh: (Boolean, Int) -> Unit,
     onSetLocalHistory: (Boolean, Int) -> Unit,
+    onSetMinimizeToTrayOnClose: (Boolean) -> Unit,
+    canHideToTray: Boolean,
+    onHideToTray: () -> Unit,
     onSetShowAllDevices: (Boolean) -> Unit,
     onSetMockMode: (Boolean) -> Unit,
     onLogout: () -> Unit,
@@ -332,6 +342,33 @@ private fun FluentSidebar(
                         }
                     }
                 }
+            }
+
+            // System Tray Background Mode Toggle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("后台托盘运行", style = Fluent2Theme.typography.caption, color = colors.textPrimary)
+                    Text(
+                        text = if (state.prefs.minimizeToTrayOnClose) "点关闭隐藏至托盘" else "点关闭直接退出",
+                        style = Fluent2Theme.typography.caption,
+                        color = if (state.prefs.minimizeToTrayOnClose) colors.brandPrimary else colors.textTertiary,
+                    )
+                }
+                FluentSwitch(
+                    checked = state.prefs.minimizeToTrayOnClose,
+                    onCheckedChange = onSetMinimizeToTrayOnClose,
+                )
+            }
+            if (canHideToTray) {
+                FluentSecondaryButton(
+                    text = "立即隐藏到托盘",
+                    onClick = onHideToTray,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             // Show All Devices + Mock

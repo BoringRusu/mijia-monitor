@@ -50,12 +50,21 @@ class WindowsSessionStoreTest {
                 autoRefreshIntervalSec = 10, // should clamp to >= 15
                 showAllDevices = true,
                 themeMode = ThemeMode.DARK,
+                minimizeToTrayOnClose = true,
             )
             store.savePreferences(prefs)
             val loadedPrefs = store.loadPreferences()
             assertEquals("home_1", loadedPrefs.selectedHomeId)
             assertEquals(15, loadedPrefs.autoRefreshIntervalSec)
             assertEquals(ThemeMode.DARK, loadedPrefs.themeMode)
+            assertTrue(loadedPrefs.minimizeToTrayOnClose)
+
+            // Verify backward compatibility with legacy prefs.json missing minimizeToTrayOnClose
+            val legacyJson = """{"selectedHomeId":"legacy_home","mockMode":false,"autoRefreshEnabled":false,"autoRefreshIntervalSec":20,"showAllDevices":false,"themeMode":"LIGHT"}"""
+            File(tempDir, "prefs.json").writeText(legacyJson, Charsets.UTF_8)
+            val legacyLoaded = store.loadPreferences()
+            assertEquals("legacy_home", legacyLoaded.selectedHomeId)
+            assertEquals(false, legacyLoaded.minimizeToTrayOnClose)
 
             store.clearSession()
             assertNull(store.loadSession())

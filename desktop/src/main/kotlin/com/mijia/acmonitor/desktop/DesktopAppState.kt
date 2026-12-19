@@ -172,6 +172,8 @@ class DesktopAppState(
     private var currentChallenge: QrLoginChallenge? = null
     private val loadedHomeCategoryKeys = mutableSetOf<String>()
     private val lastLocalAppendByDid = mutableMapOf<String, Long>()
+    @Volatile
+    private var isWindowVisible: Boolean = true
 
     fun start() {
         scope.launch {
@@ -774,6 +776,21 @@ class DesktopAppState(
         updatePrefs(_uiState.value.prefs.copy(themeMode = mode))
     }
 
+    fun setMinimizeToTrayOnClose(enabled: Boolean) {
+        updatePrefs(_uiState.value.prefs.copy(minimizeToTrayOnClose = enabled))
+    }
+
+    fun setWindowVisible(visible: Boolean) {
+        val wasHidden = !isWindowVisible
+        isWindowVisible = visible
+        if (wasHidden && visible) {
+            val state = _uiState.value
+            if (state.prefs.autoRefreshEnabled && (state.prefs.mockMode || state.session != null) && !state.isRefreshingSnapshot) {
+                refreshSelectedSnapshot()
+            }
+        }
+    }
+
     fun setAutoRefresh(enabled: Boolean, intervalSec: Int) {
         updatePrefs(
             _uiState.value.prefs.copy(
@@ -1021,7 +1038,7 @@ class DesktopAppState(
                 delay(intervalMs)
                 val state = _uiState.value
                 val recordingSameDevice = state.recording.isRecording && state.recording.targetDid == state.selectedDeviceDid
-                if (!recordingSameDevice && (state.activeTab == DesktopTab.DASHBOARD || state.activeTab == DesktopTab.INSPECTOR)) {
+                if (isWindowVisible && !recordingSameDevice && (state.activeTab == DesktopTab.DASHBOARD || state.activeTab == DesktopTab.INSPECTOR)) {
                     refreshSelectedSnapshot()
                 }
             }

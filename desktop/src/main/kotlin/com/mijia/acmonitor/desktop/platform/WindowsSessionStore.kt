@@ -30,6 +30,7 @@ data class DesktopPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val localHistoryEnabled: Boolean = false,
     val localHistoryIntervalSec: Int = 30,
+    val minimizeToTrayOnClose: Boolean = false,
 )
 
 /**
